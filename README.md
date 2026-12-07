@@ -6,7 +6,7 @@ Aucun code de pricing ici : chaque workflow récupère pricing_lib avec une clé
 | Workflow | Déclenchement | Rôle |
 |---|---|---|
 | `compute.yml` | API Render (workflow_dispatch, `job_id`) | Pricing Monte Carlo, backtest, risques ; résultat écrit dans Supabase |
-| `nightly.yml` | 18h45 UTC lun–ven, ou manuel | Cours, taux, dividendes, surfaces SSVI, Heston → Supabase |
+| `nightly.yml` | cron-job.org lun–ven 19h45 (Paris), ou manuel | Cours, taux, dividendes, surfaces SSVI, Heston → Supabase |
 
 ## Secrets du dépôt (Settings → Secrets and variables → Actions)
 
