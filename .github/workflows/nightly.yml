@@ -1,0 +1,68 @@
+# Tâche du soir : cours OHLCV, purge à 5 ans, taux €STR, dividendes,
+# chaînes d'options Euronext, surfaces SSVI et calibrations Heston → Supabase.
+name: nightly
+
+on:
+  schedule:
+    # 18h45 UTC du lundi au vendredi = 19h45 à Paris en hiver, 20h45 en été.
+    # La planification GitHub peut prendre du retard : cron-job.org peut aussi déclencher ce workflow.
+    - cron: "45 18 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Titres séparés par des virgules (vide = CAC 40)"
+        required: false
+        default: ""
+      scope:
+        description: "all | prices | market"
+        required: false
+        default: "all"
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      STORE: supabase
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      HISTORY_YEARS: "5"
+      NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba
+      TICKERS: ${{ inputs.tickers }}
+      SCOPE: ${{ inputs.scope || 'all' }}
+    steps:
+      - name: Récupérer pricing_lib (dépôt privé)
+        uses: actions/checkout@v4
+        with:
+          repository: lcisse031/pricing-lib
+          ref: main
+          ssh-key: ${{ secrets.PRICING_LIB_DEPLOY_KEY }}
+          path: lib
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: lib/pricing_lib/requirements.txt
+
+      - name: Dépendances
+        run: pip install -r lib/pricing_lib/requirements.txt
+
+      - name: Tâche du soir
+        working-directory: lib
+        run: |
+          ARGS=()
+          [[ "$SCOPE" == "prices" ]] && ARGS+=(--prices)
+          [[ "$SCOPE" == "market" ]] && ARGS+=(--market)
+          if [[ -n "$TICKERS" ]]; then
+            [[ "$TICKERS" =~ ^[A-Za-z,]+$ ]] || { echo "liste de titres invalide"; exit 1; }
+            ARGS+=(--tickers "$TICKERS")
+          fi
+          python -m pricing_lib.app.nightly "${ARGS[@]}"

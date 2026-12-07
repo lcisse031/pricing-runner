@@ -1,0 +1,68 @@
+# Calculs lourds de pricing_lib : un job (pricing Monte Carlo, backtest, risques)
+# déclenché par l'API Render via l'API GitHub (workflow_dispatch).
+name: compute
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Identifiant du job (table jobs de Supabase)"
+        required: true
+
+concurrency:
+  group: compute-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      STORE: supabase
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      COMPUTE_MODE: local
+      PRICER_MAX_PATHS: "50000"
+      BACKTEST_PATHS: "10000"
+      PRICING_LIB_VOL_GREEKS_EVERY: "5"
+      PRICING_LIB_THETA_ONE_SIDED: "1"
+      PRICING_LIB_RECALIB_DAYS: "21"
+      PRICING_LIB_SIM_CACHE_MB: "1024"
+      PRICING_LIB_SIM_CACHE_ENTRY_MB: "256"
+      NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba
+      JOB_ID: ${{ inputs.job_id }}
+    steps:
+      - name: Vérifier l'identifiant du job
+        run: |
+          [[ "$JOB_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "job_id invalide"; exit 1; }
+
+      - name: Récupérer pricing_lib (dépôt privé)
+        uses: actions/checkout@v4
+        with:
+          repository: lcisse031/pricing-lib
+          ref: main
+          ssh-key: ${{ secrets.PRICING_LIB_DEPLOY_KEY }}
+          path: lib
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: lib/pricing_lib/requirements.txt
+
+      - name: Cache numba
+        uses: actions/cache@v4
+        with:
+          path: .numba
+          key: numba-${{ runner.os }}-${{ hashFiles('lib/pricing_lib/**/*.py') }}
+          restore-keys: numba-${{ runner.os }}-
+
+      - name: Dépendances
+        run: pip install -r lib/pricing_lib/requirements.txt
+
+      - name: Calcul
+        working-directory: lib
+        run: python -m pricing_lib.app.worker "$JOB_ID"
