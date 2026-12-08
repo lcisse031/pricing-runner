@@ -48,10 +48,17 @@ jobs:
           path: lib
 
       - uses: actions/setup-python@v5
+        id: py
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: lib/pricing_lib/requirements.txt
+
+      # environnement Python complet mis en cache : plus d'installation à chaque calcul
+      - name: Cache de l'environnement
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('lib/pricing_lib/requirements.txt') }}
 
       - name: Cache numba
         uses: actions/cache@v4
@@ -61,8 +68,11 @@ jobs:
           restore-keys: numba-${{ runner.os }}-
 
       - name: Dépendances
-        run: pip install -r lib/pricing_lib/requirements.txt
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q -r lib/pricing_lib/requirements.txt
 
       - name: Calcul
         working-directory: lib
-        run: python -m pricing_lib.app.worker "$JOB_ID"
+        run: ../.venv/bin/python -m pricing_lib.app.worker "$JOB_ID"
